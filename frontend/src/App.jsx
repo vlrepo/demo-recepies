@@ -2,6 +2,18 @@ import { useEffect, useState } from "react";
 
 const API_URL = "/api/recipes";
 
+function getRaterHeaders(headers = {}) {
+  const storageKey = "recipe-app-rater-id";
+  let raterId = window.localStorage.getItem(storageKey);
+
+  if (!raterId) {
+    raterId = window.crypto.randomUUID();
+    window.localStorage.setItem(storageKey, raterId);
+  }
+
+  return { ...headers, "X-Rater-Id": raterId };
+}
+
 function App() {
   const [recipes, setRecipes] = useState([]);
   const [selectedRecipe, setSelectedRecipe] = useState(null);
@@ -16,6 +28,8 @@ function App() {
     emoji: "🍽️",
   });
   const [error, setError] = useState("");
+  const [ratingError, setRatingError] = useState("");
+  const [isSubmittingRating, setIsSubmittingRating] = useState(false);
 
   useEffect(() => {
     loadRecipes();
@@ -24,7 +38,9 @@ function App() {
   async function loadRecipes(searchTerm = "") {
     try {
       const suffix = searchTerm ? `?search=${encodeURIComponent(searchTerm)}` : "";
-      const response = await fetch(`${API_URL}${suffix}`);
+      const response = await fetch(`${API_URL}${suffix}`, {
+        headers: getRaterHeaders(),
+      });
       if (!response.ok) throw new Error("Could not load recipes.");
       setRecipes(await response.json());
       setError("");
@@ -37,7 +53,7 @@ function App() {
     event.preventDefault();
     const response = await fetch(API_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getRaterHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         ...form,
         ingredients: form.ingredients.split(",").map((item) => item.trim()).filter(Boolean),
@@ -63,6 +79,36 @@ function App() {
 
   function updateForm(event) {
     setForm({ ...form, [event.target.name]: event.target.value });
+  }
+
+  async function rateRecipe(rating) {
+    setIsSubmittingRating(true);
+    setRatingError("");
+
+    try {
+      const response = await fetch(`${API_URL}/${selectedRecipe.id}/ratings`, {
+        method: "PUT",
+        headers: getRaterHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ rating }),
+      });
+      const responseText = await response.text();
+      let result;
+      try {
+        result = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        result = { message: responseText };
+      }
+      if (!response.ok) throw new Error(result.message || "Could not save your rating.");
+
+      setSelectedRecipe(result);
+      setRecipes((currentRecipes) => currentRecipes.map((recipe) =>
+        recipe.id === result.id ? result : recipe
+      ));
+    } catch (submitError) {
+      setRatingError(submitError.message);
+    } finally {
+      setIsSubmittingRating(false);
+    }
   }
 
   return (
@@ -118,7 +164,9 @@ function App() {
       <section className="recipe-grid">
         {recipes.map((recipe) => (
           <button className="recipe-card" key={recipe.id} onClick={async () => {
-            const response = await fetch(`${API_URL}/${recipe.id}`);
+            const response = await fetch(`${API_URL}/${recipe.id}`, {
+              headers: getRaterHeaders(),
+            });
             if (response.ok) setSelectedRecipe(await response.json());
           }}>
             <div className="recipe-emoji">{recipe.emoji}</div>
@@ -127,6 +175,11 @@ function App() {
               <h3>{recipe.title}</h3>
               <p>{recipe.description}</p>
               <span className="view-link">View recipe →</span>
+              <span className="recipe-rating">
+                {recipe.ratingCount === 0
+                  ? "No ratings yet"
+                  : `${recipe.averageRating.toFixed(1)} / 5 (${recipe.ratingCount} ratings)`}
+              </span>
             </div>
           </button>
         ))}
@@ -141,6 +194,32 @@ function App() {
             <h2>{selectedRecipe.title}</h2>
             <p>{selectedRecipe.description}</p>
             <h4>Ingredients</h4>
+                        <section className="rating-section" aria-label="Recipe rating">
+                          <p className="rating-summary">
+                            {selectedRecipe.ratingCount === 0
+                              ? "No ratings yet"
+                              : `${selectedRecipe.averageRating.toFixed(1)} / 5 (${selectedRecipe.ratingCount} ratings)`}
+                          </p>
+                          <p className="rating-prompt">
+                            {selectedRecipe.userRating ? `Your rating: ${selectedRecipe.userRating} / 5` : "Your rating"}
+                          </p>
+                          <div className="rating-stars" role="group" aria-label="Your rating">
+                            {[1, 2, 3, 4, 5].map((rating) => (
+                              <button
+                                className="rating-star"
+                                key={rating}
+                                type="button"
+                                aria-label={`Rate ${rating} out of 5 stars`}
+                                aria-pressed={selectedRecipe.userRating === rating}
+                                disabled={isSubmittingRating}
+                                onClick={() => rateRecipe(rating)}
+                              >
+                                {rating <= (selectedRecipe.userRating || 0) ? "★" : "☆"}
+                              </button>
+                            ))}
+                          </div>
+                          {ratingError && <p className="error" role="alert">{ratingError}</p>}
+                        </section>
             <ul>{selectedRecipe.ingredients.map((item) => <li key={item}>{item}</li>)}</ul>
             <h4>Instructions</h4>
             <p>{selectedRecipe.instructions}</p>

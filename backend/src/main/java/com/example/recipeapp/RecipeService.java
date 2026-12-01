@@ -3,13 +3,16 @@ package com.example.recipeapp;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class RecipeService {
 
     private final AtomicLong nextId = new AtomicLong(4);
+        private final Map<Long, Map<String, Integer>> ratingsByRecipe = new HashMap<>();
     private final List<Recipe> recipes = new ArrayList<>(List.of(
             new Recipe(1L, "Creamy Tomato Pasta", "A comforting weeknight pasta with a silky tomato sauce.",
                     List.of("Pasta", "Tomatoes", "Garlic", "Cream", "Parmesan"),
@@ -44,6 +47,27 @@ public class RecipeService {
                 .findFirst()
                 .orElseThrow(() -> new RecipeNotFoundException(id));
     }
+
+        public synchronized void submitRating(Long recipeId, String raterId, Integer rating) {
+                findById(recipeId);
+                if (raterId == null || raterId.isBlank()) {
+                        throw new IllegalArgumentException("Rater ID is required");
+                }
+                if (rating == null || rating < 1 || rating > 5) {
+                        throw new IllegalArgumentException("Rating must be an integer from 1 to 5");
+                }
+
+                ratingsByRecipe.computeIfAbsent(recipeId, ignored -> new HashMap<>()).put(raterId, rating);
+        }
+
+        public synchronized RecipeRatingSummary getRatingSummary(Long recipeId, String raterId) {
+                findById(recipeId);
+                Map<String, Integer> recipeRatings = ratingsByRecipe.getOrDefault(recipeId, Map.of());
+                Double averageRating = recipeRatings.isEmpty()
+                                ? null
+                                : recipeRatings.values().stream().mapToInt(Integer::intValue).average().orElseThrow();
+                return new RecipeRatingSummary(averageRating, recipeRatings.size(), recipeRatings.get(raterId));
+        }
 
     public synchronized Recipe create(CreateRecipeRequest request) {
         if (request.title() == null || request.title().isBlank()) {

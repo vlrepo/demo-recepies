@@ -17,19 +17,63 @@ public class RecipeController {
     }
 
     @GetMapping
-    public List<Recipe> findAll(@RequestParam(required = false) String search) {
-        return recipeService.findAll(search);
+    public List<RecipeResponse> findAll(
+            @RequestParam(required = false) String search,
+            @RequestHeader(value = "X-Rater-Id", required = false) String raterId) {
+        return recipeService.findAll(search).stream()
+                .map(recipe -> toResponse(recipe, raterId))
+                .toList();
     }
 
     @GetMapping("/{id}")
-    public Recipe findById(@PathVariable Long id) {
-        return recipeService.findById(id);
+    public RecipeResponse findById(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Rater-Id", required = false) String raterId) {
+        return toResponse(recipeService.findById(id), raterId);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Recipe create(@RequestBody CreateRecipeRequest request) {
-        return recipeService.create(request);
+    public RecipeResponse create(
+            @RequestBody CreateRecipeRequest request,
+            @RequestHeader(value = "X-Rater-Id", required = false) String raterId) {
+        return toResponse(recipeService.create(request), raterId);
+    }
+
+    @PutMapping("/{id}/ratings")
+    public RecipeResponse submitRating(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Rater-Id", required = false) String raterId,
+            @RequestBody SubmitRecipeRatingRequest request) {
+        recipeService.submitRating(id, raterId, toIntegerRating(request));
+        return toResponse(recipeService.findById(id), raterId);
+    }
+
+    private Integer toIntegerRating(SubmitRecipeRatingRequest request) {
+        if (request.rating() == null) {
+            return null;
+        }
+        try {
+            return request.rating().intValueExact();
+        } catch (ArithmeticException exception) {
+            throw new IllegalArgumentException("Rating must be an integer from 1 to 5");
+        }
+    }
+
+    private RecipeResponse toResponse(Recipe recipe, String raterId) {
+        RecipeRatingSummary ratingSummary = recipeService.getRatingSummary(recipe.id(), raterId);
+        return new RecipeResponse(
+                recipe.id(),
+                recipe.title(),
+                recipe.description(),
+                recipe.ingredients(),
+                recipe.instructions(),
+                recipe.category(),
+                recipe.emoji(),
+                ratingSummary.averageRating(),
+                ratingSummary.ratingCount(),
+                ratingSummary.userRating()
+        );
     }
 
     @ResponseStatus(HttpStatus.NOT_FOUND)

@@ -138,6 +138,9 @@ Open the URL printed by Vite, usually <http://localhost:5173>.
 | `GET` | `/api/recipes?search=pasta` | Search recipes |
 | `GET` | `/api/recipes/{id}` | Get one recipe |
 | `POST` | `/api/recipes` | Create a recipe |
+| `PUT` | `/api/recipes/{id}/ratings` | Submit or replace this browser's 1–5 rating |
+
+Recipe list and detail responses include `averageRating`, `ratingCount`, and `userRating`. `averageRating` and `userRating` are `null` when unavailable; `ratingCount` is `0` for an unrated recipe. The optional `X-Rater-Id` request header identifies an anonymous browser for personalized responses. Rating submissions require this header and a JSON integer rating from 1 through 5.
 
 Example `POST` request:
 
@@ -151,6 +154,17 @@ Example `POST` request:
   "emoji": "🥕"
 }
 ```
+
+Example rating request:
+
+```bash
+curl -X PUT http://localhost:8080/api/recipes/1/ratings \
+  -H 'Content-Type: application/json' \
+  -H 'X-Rater-Id: browser-generated-id' \
+  -d '{"rating":5}'
+```
+
+Ratings are stored in memory and reset when the backend restarts, like recipes.
 
 ## Troubleshooting
 
